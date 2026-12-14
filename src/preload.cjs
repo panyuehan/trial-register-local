@@ -1,0 +1,3 @@
+const {contextBridge,ipcRenderer}=require('electron');
+const allowed=new Set(['help','snapshot','chooseRoot','analyze','previewParse','commitImport','deleteRecords','restoreDeleted','prepareCorrection','completeCorrection','exportList','saveRecord','reviewRevision','submitRevision','confirm','saveSettings','saveProject','pickBinding','bindProject','selectArchive','plan','write','openRoot','showFile','backup','restore']);
+contextBridge.exposeInMainWorld('register',{call:async(method,args={})=>{if(!allowed.has(method))throw Error('不支持的操作');const r=await ipcRenderer.invoke('register',method,args);if(!r.ok)throw Error(r.error);return r.data;}});

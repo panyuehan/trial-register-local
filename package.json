@@ -1,0 +1,73 @@
+{
+  "name": "trial-register",
+  "version": "1.6.0",
+  "description": "离线临床试验登记工具",
+  "author": "Clinical Register",
+  "main": "src/main.cjs",
+  "scripts": {
+    "build:ui": "esbuild ui/app.jsx --bundle --outfile=ui/app.js --minify",
+    "start": "npm run build:ui && electron .",
+    "test": "node --test tests/*.test.cjs",
+    "pack:win": "npm run build:ui && electron-builder --win dir --x64 && node build/compile-installer.cjs",
+    "pack:mac": "npm run build:ui && electron-builder --mac zip --x64 --arm64"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "jszip": "3.10.1",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "sql.js": "1.13.0"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.15.3",
+    "esbuild": "0.25.12"
+  },
+  "build": {
+    "appId": "local.clinical.register",
+    "productName": "临床试验登记工具",
+    "artifactName": "TrialRegister-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "ui/index.html",
+      "ui/app.js",
+      "ui/style.css",
+      "assets/**/*",
+      "package.json",
+      "!node_modules/sql.js/dist/sql-asm*",
+      "!node_modules/sql.js/dist/*debug*",
+      "!node_modules/sql.js/dist/worker*",
+      "docs/guide.html"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false,
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "language": "2052"
+    },
+    "mac": {
+      "target": "zip",
+      "identity": null,
+      "category": "public.app-category.productivity",
+      "icon": "assets/icon.icns"
+    },
+    "compression": "normal",
+    "afterPack": "build/after-pack.cjs"
+  }
+}

@@ -1,0 +1,47 @@
+# Local dependencies, build output and diagnostics
+node_modules/
+dist/
+out/
+coverage/
+*.log
+*.tmp
+*.exe
+*.dmg
+*.zip
+*.asar
+*.blockmap
+
+# Workbooks, exports and local records. Only the blank template is versioned.
+*.[xX][lL][sS]*
+!assets/template.xlsx
+*.csv
+*.tsv
+*.et
+*.db
+*.db-*
+*.sqlite*
+*.bak
+*.backup
+~$*
+data/
+upload/
+exports/
+backups/
+备份/
+操作备份/
+归档更正备份/
+
+# Local settings and signing material
+.env
+.env.*
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+*.mobileprovision
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/

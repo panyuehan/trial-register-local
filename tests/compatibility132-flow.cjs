@@ -1,0 +1,45 @@
+const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),JSZip=require('jszip');
+const {_electron}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const T=require('../src/parse-template.cjs'),X=require('../src/xlsx.cjs');
+(async()=>{
+ const temp=await fs.mkdtemp(path.join(os.tmpdir(),'compat132-flow-')),data=path.join(temp,'data'),root=path.join(temp,'归档');await fs.mkdir(root);
+ const date=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+ const today=date(new Date()),otherDate=new Date();otherDate.setDate(otherDate.getDate()+1);const tomorrow=date(otherDate);
+ const format=T.DEFAULT_TEMPLATE.replace('{项目名称}{患者姓名}{住院号} {用药周期}','{患者姓名} {住院号} {项目名称} {用药周期}');
+ const sample='示例甲  DM001-XX-111-01 EOT/CRC：协调员+13800000000/pi：研究员/20260520/采血1次/心电图2/生命体征1配制2次/输注次数3';
+ const z=await JSZip.loadAsync(await fs.readFile('assets/template.xlsx'));
+ const entries=[['B1','周五'+today.replaceAll('-','')],['C1','周六'+tomorrow.replaceAll('-','/')],['B9','项目名称+患者姓名+住院号+用药周期/CRC姓名+电话/PI姓名+启动日期/采血次数'],['B10',sample],['C10',sample.replace('示例甲','示例乙').replace('示例乙  ','示例乙 0001235 ')]];
+ z.file('xl/worksheets/sheet1.xml','<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'+[1,9,10].map(n=>'<row r="'+n+'">'+entries.filter(([ref])=>+ref.match(/\d+/)[0]===n).map(([ref,value])=>'<c r="'+ref+'" t="inlineStr"><is><t>'+value+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>');
+ const file=path.join(temp,'一周安排.xlsx');await fs.writeFile(file,await z.generateAsync({type:'nodebuffer'}));
+ const launch=()=>_electron.launch({executablePath:path.resolve('node_modules/electron/dist/electron'),args:['tests/desktop-harness.cjs','--no-sandbox','--disable-gpu','--headless','--ozone-platform=headless'],env:{...process.env,TRIAL_TEST_DATA:data},timeout:15000});
+ let app=await launch();const errors=[],network=[];
+ try{
+  let page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))network.push(r.url())});
+  await page.getByRole('heading',{name:'安排核对'}).waitFor();
+  await app.evaluate(({dialog},root)=>dialog.showOpenDialog=async()=>({canceled:false,filePaths:[root]}),root);
+  await page.getByRole('button',{name:'选择保存文件夹',exact:true}).click();await page.getByText('Excel保存位置已设置。',{exact:false}).waitFor();
+  await page.getByRole('button',{name:'设置',exact:true}).click();
+  await page.getByLabel('单元格格式模板').fill(format);await page.getByLabel('粘贴一条实际安排试解析').fill(sample);
+  await page.getByRole('button',{name:'试解析',exact:true}).click();await page.getByText('分段模板识别结果',{exact:true}).waitFor();
+  assert.equal(await page.locator('.parser-settings table tr').filter({hasText:'住院号'}).locator('td').last().innerText(),'（空白）');
+  assert.equal(await page.locator('.parser-settings table tr').filter({hasText:'药物名称'}).locator('td').last().innerText(),'3');
+  await page.getByRole('button',{name:'保存设置',exact:true}).click();await page.getByText('设置已保存。',{exact:false}).waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:'../compat132-settings.png',fullPage:true});
+  await app.close();app=await launch();page=await app.firstWindow();page.on('pageerror',e=>errors.push(e.message));
+  await page.getByRole('heading',{name:'安排核对'}).waitFor();assert.equal((await page.evaluate(()=>window.register.call('snapshot'))).settings.parseTemplate,format);
+  await app.evaluate(({dialog},file)=>dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]}),file);
+  await page.getByRole('button',{name:'＋ 导入安排表',exact:true}).click();
+  assert.equal(await page.getByLabel('导入日期范围',{exact:true}).inputValue(),'today');
+  await page.getByRole('button',{name:'选择 Excel 安排表',exact:true}).last().click();await page.locator('.import-summary').waitFor();
+  assert.equal(await page.locator('.import-preview>tbody>tr').count(),1);assert.ok((await page.locator('.import-preview').innerText()).includes('示例甲'));assert.ok(!(await page.locator('.import-preview').innerText()).includes('示例乙'));
+  await page.screenshot({path:'../compat132-import.png'});
+  await page.getByRole('button',{name:'导入到工作台',exact:true}).click();await page.getByRole('dialog',{name:'导入安排表',exact:true}).waitFor({state:'hidden'});
+  let state=await page.evaluate(()=>window.register.call('snapshot'));assert.equal(state.records.length,1);assert.equal(state.records[0].date,today);assert.equal(state.records[0].hospital,'');assert.equal(state.records[0].blood,'1');assert.equal(state.records[0].cycle,'EOT');assert.equal(state.records[0].prep,'2');assert.equal(state.records[0].drug,'3');
+  await page.getByLabel('示例甲确认状态',{exact:true}).selectOption('yes');await page.getByRole('button',{name:'写入当前筛选中已确认记录'}).click();await page.getByRole('button',{name:'确认写入 Excel'}).click();await page.getByText('已成功写入1条。',{exact:false}).waitFor();
+  const parts=await X.load(await fs.readFile(path.join(root,'2026年','5月份','2026-05-20.xlsx')));const r=X.existingRows(parts,X.sheets(parts)[0])[0];assert.equal(r.drug,'3');assert.equal(r.date,today);assert.equal(r.pi,'研究员');assert.equal(r.project,'DM001-XX-111-01');assert.equal(r.cycle,'EOT');assert.equal(r.hospital??'','');
+  await page.getByRole('button',{name:'＋ 导入安排表',exact:true}).click();await page.getByLabel('导入日期范围',{exact:true}).selectOption('date');await page.getByLabel('需要导入的安排日期').fill(tomorrow);await page.getByRole('button',{name:'选择 Excel 安排表',exact:true}).last().click();await page.locator('.import-summary').waitFor();assert.equal(await page.locator('.import-preview>tbody>tr').count(),1);assert.ok((await page.locator('.import-preview').innerText()).includes('示例乙'));
+  await page.getByRole('button',{name:'导入到工作台',exact:true}).click();await page.getByRole('dialog',{name:'导入安排表',exact:true}).waitFor({state:'hidden'});
+  state=await page.evaluate(()=>window.register.call('snapshot'));assert.equal(state.records.length,2);assert.equal(state.records[1].date,tomorrow);assert.equal(errors.length,0);assert.equal(network.length,0);
+  console.log(JSON.stringify({passed:true,templatePersisted:true,todayOnly:true,selectedDate:true,excelColumns:true,errors,externalRequests:network}));
+ }finally{await app.close();await fs.rm(temp,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1;});
